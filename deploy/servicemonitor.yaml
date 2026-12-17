@@ -1,0 +1,18 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: churn-api
+  namespace: ai381
+  labels:
+    release: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [ai381]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: churn-api
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+      scrapeTimeout: 5s
