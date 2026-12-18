@@ -73,7 +73,7 @@ install the stack and dashboard:
     kubectl create secret generic grafana-admin-credentials --namespace monitoring --from-file=admin-user=secrets/admin-user.txt --from-file=admin-password=secrets/admin-password.txt
     helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
     helm repo update
-    helm upgrade --install monitoring prometheus-community/kube-prometheus-stack --namespace monitoring --create-namespace -f monitoring/values.yaml
+    helm upgrade --install monitoring prometheus-community/kube-prometheus-stack --version 96.7.0 --namespace monitoring --create-namespace -f monitoring/values.yaml
     kubectl apply -f monitoring/dashboard-configmap.yaml
 
 Supply Secret values through your approved secret manager or protected local

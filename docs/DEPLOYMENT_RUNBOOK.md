@@ -62,7 +62,7 @@ do not type a password into a committed manifest:
     kubectl create secret generic grafana-admin-credentials -n monitoring --from-file=admin-user=secrets/admin-user.txt --from-file=admin-password=secrets/admin-password.txt
     helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
     helm repo update
-    helm upgrade --install monitoring prometheus-community/kube-prometheus-stack --namespace monitoring -f monitoring/values.yaml
+    helm upgrade --install monitoring prometheus-community/kube-prometheus-stack --version 96.7.0 --namespace monitoring -f monitoring/values.yaml
     kubectl apply -f monitoring/dashboard-configmap.yaml
 
 The two files under secrets/ above are operator-created secret material and

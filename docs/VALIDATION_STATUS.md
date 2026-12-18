@@ -13,13 +13,40 @@ was started.
   a PR without auto-merging. Documentation now describes manual review/merge.
 - `.env`, `.env.*`, and `secrets/` are excluded from Git and Docker build
   contexts.
-- This host session cannot run the existing `python.exe`/Python aliases,
-  `actionlint.exe`, Docker Engine, or WSL. `kubectl kustomize deploy` also
-  stopped with a Windows evalsymlink access-denied error before parsing files.
-  Therefore pytest, Ruff, YAML/actionlint validation, Docker build, and live
-  cluster installation/deployment were not rerun in this follow-up.
-- No image was built or published, no GitHub Actions run was observed, and no
-  cluster resources were installed or changed in this follow-up.
+- Unescalated host calls cannot run the existing Python aliases, actionlint,
+  Docker, or WSL. A scoped elevated shell was used only for the Minikube and
+  Docker read/install operations recorded below. Windows `kubectl kustomize
+  deploy` stopped with an evalsymlink access-denied error. The remote PR
+  workflow supplied fresh pytest, Ruff, and Docker build evidence.
+
+## Live Minikube and pull-request results (2026-12-18)
+
+- PR [#3](https://github.com/SKINNy2k/ai381-churn-mlops/pull/3) is open against
+  `main` and has not been merged. CI run 9 succeeded: Ruff passed, training
+  quality gate passed, pytest reported `11 passed in 1.41s`, the Docker image
+  built, the container smoke test passed, and Trivy passed. GHCR publication
+  was skipped for the pull request. The train-gate workflow's train/promotion
+  job passed; its main-only build and Azure deploy jobs were skipped.
+- Read-only checks confirmed Minikube is running under WSL2, Kubernetes 1.37.0,
+  containerd 2.3.4, one node with 4 CPUs and about 7.76 GiB allocatable RAM.
+  The two protected Lab 1 Docker containers were present before and after
+  installation and were not modified.
+- Argo CD 3.6.7 was installed in `argocd`; all seven Argo pods reached Ready.
+- Envoy Gateway Helm release `eg` 1.10.1 is deployed in
+  `envoy-gateway-system`; the Gateway API CRDs are installed.
+- kube-prometheus-stack 96.7.0 is deployed in `monitoring`. Prometheus,
+  Alertmanager, the Operator, kube-state-metrics, and node-exporter are Ready.
+  The dashboard ConfigMap is applied. Grafana was disabled at install because
+  `grafana-admin-credentials` is absent; its admin credential must be supplied
+  through the documented secret files/approved secret manager.
+- The three Prometheus SLO/alert expressions were submitted to the live
+  Prometheus query API and parsed successfully. They return no application
+  series yet because the churn API is not deployed and has received no traffic.
+- At the last resource check, Minikube used about 2.7 GiB of its 6 GiB Docker
+  memory limit. No Argo Application, app namespace, app Deployment, Gateway,
+  HPA, image publication, or live SLO/load test has been applied/run yet.
+  Applying the app from `main` requires merging PR #3, and the image update
+  then requires a separate reviewed image PR. Neither PR is auto-merged.
 
 ## Environment and install attempt
 
