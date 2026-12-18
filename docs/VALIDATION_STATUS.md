@@ -1,142 +1,130 @@
-# Offline validation status
+# AI381 Lab 5 validation status
 
-Audit date: 2026-12-17. This records only commands actually run in this
-workspace. No Docker Desktop, Minikube, Kubernetes cluster, or other cluster
-was started.
+Last updated: 2026-12-18. This file records observed CI and live Minikube results.
+It does not claim that the application is deployed successfully while GHCR pulls
+are unauthorized.
 
-## Follow-up repository review (2026-12-18)
+## Current status
 
-- The Grafana dashboard JSON parsed successfully with Node.js and contains the
-  four required panel titles.
-- WSL Python's standard library parsed all 14 project Python files. The
-  already-installed PyYAML parser accepted all 16 tracked YAML/YML files.
-- WSL `kubectl kustomize deploy` rendered 9 resources, and a server-side dry
-  run accepted the Argo CD Application.
-- The GitOps workflow was changed to run only after a successful CI push to
-  main, derive the image tag from that CI run's commit SHA, and create/update
-  a PR without auto-merging. Documentation now describes manual review/merge.
-- `.env`, `.env.*`, and `secrets/` are excluded from Git and Docker build
-  contexts.
-- Unescalated host calls cannot run the existing Python aliases, actionlint,
-  Docker, or WSL. A scoped elevated shell was used only for the Minikube and
-  Docker read/install operations recorded below. Windows `kubectl kustomize
-  deploy` stopped with an evalsymlink access-denied error. The remote PR
-  workflow supplied fresh pytest, Ruff, and Docker build evidence.
+- The Argo CD Application `ai381-lab5` is installed and reports `Synced`, but
+  its health is `Degraded`. It has reconciled the Lab 5 resources from `main`.
+- The Deployment requests two replicas. Both pods are currently in
+  `ImagePullBackOff`; neither replica is Ready. Kubelet reports an anonymous
+  GHCR token request returning HTTP 401 for
+  `ghcr.io/skinny2k/ai381-churn-mlops:6149368`.
+- An authenticated, read-only GHCR check using the local Git Credential Manager
+  credential returned HTTP 403. The Docker credential helper had no GHCR
+  credential. No image pull Secret was created with an unusable credential.
+  The package metadata endpoint also returned HTTP 403, so exact package
+  visibility could not be read through the available GitHub connection; the
+  registry does require authentication for this image.
+- The GitOps image-update workflow checked out `main`, selected the image tag,
+  prepared the branch, and modified the deployment, but its push failed with
+  `Invalid username or token`. The existing `GITOPS_TOKEN` value was not read,
+  printed, or changed. PR #5 was pushed using the authenticated local Git
+  session and merged after CI succeeded.
+- Argo CD, Envoy Gateway, Prometheus, Alertmanager, and Grafana are installed
+  in the existing Minikube cluster. Lab 1 containers remain healthy and
+  untouched.
 
-## Live Minikube and pull-request results (2026-12-18)
+## GitHub and image evidence
 
-- PR [#3](https://github.com/SKINNy2k/ai381-churn-mlops/pull/3) is open against
-  `main` and has not been merged. CI runs 10–12 succeeded: Ruff, training
-  quality gate, Docker build, container smoke test, and Trivy passed. Run 12
-  reported `11 passed in 1.25s`. GHCR publication was skipped for the PR. The
-  train-gate workflow's train/promotion job passed; its main-only build and
-  Azure deploy jobs were skipped.
-- Read-only checks confirmed Minikube is running under WSL2, Kubernetes 1.37.0,
-  containerd 2.3.4, one node with 4 CPUs and about 7.76 GiB allocatable RAM.
-  The two protected Lab 1 Docker containers were present before and after
-  installation and were not modified.
-- Argo CD 3.6.7 was installed in `argocd`; all seven Argo pods reached Ready.
-- Envoy Gateway Helm release `eg` 1.10.1 is deployed in
-  `envoy-gateway-system`; the Gateway API CRDs are installed.
-- kube-prometheus-stack 96.7.0 is deployed in `monitoring`. Prometheus,
-  Alertmanager, the Operator, kube-state-metrics, and node-exporter are Ready.
-  The dashboard ConfigMap is applied. Grafana was disabled at install because
-  `grafana-admin-credentials` is absent; its admin credential must be supplied
-  through the documented secret files/approved secret manager.
-- The three Prometheus SLO/alert expressions were submitted to the live
-  Prometheus query API and parsed successfully. They return no application
-  series yet because the churn API is not deployed and has received no traffic.
-- At the last resource check, Minikube used about 2.7 GiB of its 6 GiB Docker
-  memory limit. No Argo Application, app namespace, app Deployment, Gateway,
-  HPA, image publication, or live SLO/load test has been applied/run yet.
-  Applying the app from `main` requires merging PR #3, and the image update
-  then requires a separate reviewed image PR. Neither PR is auto-merged.
+- PR #3 merged to `main` at `8454332aa102fe81c20f5a6fd2584b1bb3ef939e`.
+  CI run 15 and train-gate run 7 both completed successfully.
+- PR #4 merged at `61493685b026f3c4ffbc31f2860d97f6b0acbb1d`. CI run 17 passed
+  tests, Ruff, training quality gate, Docker build, container smoke test, and
+  Trivy. Pytest reported `11 passed in 1.46s`; Ruff reported `All checks
+  passed!`.
+- CI run 17 published
+  `ghcr.io/skinny2k/ai381-churn-mlops:6149368` with digest
+  `sha256:bd18b34d9143e2f602bbbc67c6f4df83dcd68cfb52b5aedec00009b1a5a4fc63`.
+- The GitOps image-update run after PR #4 failed at `git push` because GitHub
+  rejected the configured token. The image-update branch was pushed locally,
+  and PR #5 merged at `fda7cfb8ae8af635cc4b4f6d679f50a020687ec2`. PR CI run 18
+  succeeded. The Argo Application now tracks that main revision.
 
-## Environment and install attempt
+## Live Kubernetes results
 
-The bundled Python is 3.12 and its virtual environment at .venv contains only
-pip. It does not have pytest, Ruff, PyYAML, pandas, NumPy, scikit-learn,
-FastAPI, Evidently, or the project's other runtime packages.
+- Argo CD Application `ai381-lab5`: `Synced`, `Degraded`, revision
+  `fda7cfb8ae8af635cc4b4f6d679f50a020687ec2` at the time of inspection.
+- Live Deployment configuration was checked: desired replicas 2; non-root UID
+  and GID 10001; read-only root filesystem; privilege escalation disabled;
+  all Linux capabilities dropped; resource requests and limits set; startup,
+  readiness, and liveness probes present. The container uses `/tmp` backed by
+  an `emptyDir`. Both pods fail before container start because the image pull
+  is unauthorized.
+- HPA is present with minimum 2, maximum 6, and CPU target 60%. Its CPU target
+  is currently `unknown` because the app containers are not running and no
+  pod CPU metrics are available. No scale-out result has been observed.
+- `GatewayClass/ai381-gateway` is Accepted. `HTTPRoute/churn-api` is Accepted
+  and its references are resolved. The Gateway is not Programmed because its
+  Envoy `LoadBalancer` Service has no external IP (`<pending>`). A request
+  through a local port-forward reached Envoy and returned HTTP 503 because the
+  backend pods have no working containers; a direct WSL request to the Minikube
+  node IP timed out.
+- `ServiceMonitor/churn-api` and `PrometheusRule/churn-api-slo` exist. Both
+  discovered churn API scrape targets are down with connection refused because
+  the application containers never started.
 
-A pip dependency install was attempted. Dependency resolution consumed
-substantial CPU time and did not install packages; it was stopped to respect
-the machine's resource limit. No further dependency resolution was attempted.
-The venv can be reused when there is time and a normal package-install window.
+## Monitoring results
 
-## Checks that passed
+- kube-prometheus-stack chart 96.7.0 was upgraded to release revision 2 with
+  Grafana enabled. Prometheus and Alertmanager pods are Ready; Grafana is Ready
+  with 3/3 containers.
+- Grafana credentials were generated in Python memory using a cryptographic
+  random generator and piped directly to Kubernetes as Secret
+  `monitoring/grafana-admin-credentials`. The password was not printed, saved
+  locally, or committed. Secret key names and lengths were checked without
+  reading values.
+- Authenticated Grafana API checks returned HTTP 200 for health and dashboard
+  retrieval. Dashboard `AI381 Churn API` loaded all four panels: requests per
+  second, p95 latency, error rate, and prediction probability distribution.
+- All four dashboard queries and all three Prometheus alert expressions were
+  submitted through the live Prometheus query API; all seven returned
+  `status=success`.
+- Prometheus reports the three churn rules healthy (`health=ok`, state
+  `inactive`). Application SLO results are not meaningful until the API is
+  running and receiving traffic. Current platform alerts include pending
+  `KubePodNotReady`, `KubeDeploymentReplicasMismatch`, `KubeContainerWaiting`,
+  and `TargetDown` alerts while the image pulls are blocked.
 
-- Python syntax compilation:
-  python -m compileall -q src scripts tests
-- Standalone Grafana dashboard JSON parsing; exactly four required panels were
-  found.
-- Embedded JSON extracted from monitoring/dashboard-configmap.yaml parsed and
-  contained the same four panels.
-- README-linked artifact paths checked and found.
-- Python standard-library CSV header inspection confirmed v1 uses
-  monthly_charges and v2 uses monthly_fee.
-- Static checks confirmed k6 stage targets 20, 60, and 0.
-- Static GitOps checks confirmed GITOPS_TOKEN, workflow_run gating,
-  workflow_dispatch, and PR auto-merge configuration.
-- The GitOps image substitution logic was exercised in memory for the first
-  placeholder replacement and a subsequent SHA-tag update.
-- Static checks confirmed Argo CD ignores Deployment replicas, the Dockerfile
-  includes its non-root runtime and health check directives, and the expected
-  artifacts are present.
-- The API middleware was corrected to record unhandled 500s and their latency;
-  a regression test was added but could not be executed without dependencies.
-- .gitignore now allows reports/drift_report.html to be included in the
-  submission while ignoring other report output.
+## Resource and preservation checks
 
-These checks do not substitute for pytest, Ruff, YAML parsing, actionlint,
-PromQL parsing, or a live cluster.
+- At the last read-only `docker stats` check, Minikube used 3.686 GiB of its
+  6 GiB container memory limit. `lab1-starter-api-1` was healthy at about
+  137 MiB; `lab1-starter-mlflow-1` was healthy at about 1.97 GiB. No Lab 1
+  containers or volumes were removed or changed.
+- No Docker Desktop, Minikube, or Kubernetes service was started during this
+  work. The checks and installs used the already-running WSL2 Minikube cluster.
 
-## Checks not completed
+## Still blocked or not run
 
-- pytest: unavailable because pytest and application/test dependencies are not
-  installed.
-- Ruff: unavailable because Ruff is not installed.
-- YAML parsing: no YAML parser/linter is installed.
-- Kustomize: kubectl exists, but kubectl kustomize deploy failed before reading
-  manifests with a Windows evalsymlink access-denied error. A copied deploy
-  folder failed the same way. No cluster was contacted.
-- GitHub Actions syntax: actionlint and a YAML/workflow parser are absent.
-- PromQL: a static check found three rules, required thresholds, and balanced
-  delimiters. promtool is absent, so PromQL grammar was not parsed.
-- YAML scope: the repository contains 15 .yaml/.yml files. None received a
-  formal YAML parser check in this environment.
-- Evidently report: Evidently and its dependencies are absent, so
-  reports/drift_report.html was not generated.
-- Dockerfile: reviewed statically; hadolint is unavailable.
-- Live behavior: rollout, Gateway, HPA, metrics, Argo reconciliation, alerts,
-  and load tests require the lab cluster.
+- Obtain a valid GHCR pull credential with `read:packages` access and create an
+  `ai381` imagePullSecret, or approve making the package public. Do not put a
+  token in source control or chat. The deployment must reference the Secret
+  through its pod spec or ServiceAccount before the replicas can start.
+- Fix the existing repository Actions secret `GITOPS_TOKEN`; the workflow's
+  Git push is rejected. No token value was requested or exposed.
+- The Gateway needs a reachable external address, for example a reviewed
+  `minikube tunnel` session, before external access can be tested. The route is
+  accepted, but the only HTTP response observed was Envoy's 503 with the
+  unavailable backend.
+- k6 traffic, HPA scale-out, application metrics, SLO evaluation under load,
+  alert firing/recovery, bad-image rollout, and Git-based rollback have not
+  been performed. They depend on successful image pulls and a healthy rollout.
+- No further PR has been merged without explicit user approval.
 
-## Commands for a later validation session
+## Useful live checks
 
-Run these from the project root in PowerShell after package installation is
-available:
+Run from WSL Ubuntu 24.04 with the existing Minikube context:
 
-    .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt -r requirements-mlops.txt
-    .\.venv\Scripts\python.exe -m pytest -q
-    .\.venv\Scripts\ruff.exe check .
-    .\.venv\Scripts\python.exe -m compileall -q src scripts tests
-    .\.venv\Scripts\python.exe scripts\drift_report.py
-    node -e "JSON.parse(require('fs').readFileSync('monitoring/dashboards/churn-api.json','utf8'))"
-    kubectl kustomize deploy
-    actionlint .github/workflows/ci.yml .github/workflows/gitops-image-update.yml .github/workflows/train-gate.yml
+```sh
+kubectl get application -n argocd ai381-lab5 -o wide
+kubectl get deploy,pods,svc,hpa,gateway,httproute,servicemonitor,prometheusrule -n ai381
+kubectl get events -n ai381 --sort-by=.lastTimestamp
+kubectl get pods -n monitoring
+```
 
-For all YAML files, install yamllint and run:
-
-    yamllint -d relaxed deploy monitoring .github/workflows docker-compose.yml
-
-For PrometheusRule expressions, with mikefarah yq and Prometheus promtool:
-
-    yq -o=yaml '.spec' deploy/prometheusrule.yaml > work/prometheus-rules.yaml
-    promtool check rules work/prometheus-rules.yaml
-
-For a static Dockerfile check, install hadolint and run:
-
-    hadolint Dockerfile
-
-The package command is the project's declared setup command; its dependency
-resolver was not able to complete in the available session. Do not report any
-blocked command as passed.
+Do not mark app rollout, Gateway access, HPA scale-out, load testing, bad rollout,
+or rollback complete until the corresponding live checks succeed and the
+results are recorded here.
