@@ -15,6 +15,7 @@ on:
       - "requirements*.txt"
       - "Dockerfile"
       - ".github/workflows/ci.yml"
+      - ".github/workflows/gitops-image-update.yml"
 permissions:
   contents: read
 
