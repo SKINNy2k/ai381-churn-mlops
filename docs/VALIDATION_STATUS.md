@@ -8,6 +8,10 @@ was started.
 
 - The Grafana dashboard JSON parsed successfully with Node.js and contains the
   four required panel titles.
+- WSL Python's standard library parsed all 14 project Python files. The
+  already-installed PyYAML parser accepted all 16 tracked YAML/YML files.
+- WSL `kubectl kustomize deploy` rendered 9 resources, and a server-side dry
+  run accepted the Argo CD Application.
 - The GitOps workflow was changed to run only after a successful CI push to
   main, derive the image tag from that CI run's commit SHA, and create/update
   a PR without auto-merging. Documentation now describes manual review/merge.
