@@ -22,8 +22,8 @@ was started.
 ## Live Minikube and pull-request results (2026-12-18)
 
 - PR [#3](https://github.com/SKINNy2k/ai381-churn-mlops/pull/3) is open against
-  `main` and has not been merged. CI run 9 succeeded: Ruff passed, training
-  quality gate passed, pytest reported `11 passed in 1.41s`, the Docker image
+  `main` and has not been merged. Latest CI run 10 succeeded: Ruff passed,
+  training quality gate passed, pytest reported `11 passed in 1.49s`, the Docker image
   built, the container smoke test passed, and Trivy passed. GHCR publication
   was skipped for the pull request. The train-gate workflow's train/promotion
   job passed; its main-only build and Azure deploy jobs were skipped.
