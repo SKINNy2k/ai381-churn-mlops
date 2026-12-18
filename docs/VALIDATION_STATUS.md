@@ -26,11 +26,11 @@ was started.
 ## Live Minikube and pull-request results (2026-12-18)
 
 - PR [#3](https://github.com/SKINNy2k/ai381-churn-mlops/pull/3) is open against
-  `main` and has not been merged. Latest CI run 10 succeeded: Ruff passed,
-  training quality gate passed, pytest reported `11 passed in 1.49s`, the Docker image
-  built, the container smoke test passed, and Trivy passed. GHCR publication
-  was skipped for the pull request. The train-gate workflow's train/promotion
-  job passed; its main-only build and Azure deploy jobs were skipped.
+  `main` and has not been merged. CI runs 10–12 succeeded: Ruff, training
+  quality gate, Docker build, container smoke test, and Trivy passed. Run 12
+  reported `11 passed in 1.25s`. GHCR publication was skipped for the PR. The
+  train-gate workflow's train/promotion job passed; its main-only build and
+  Azure deploy jobs were skipped.
 - Read-only checks confirmed Minikube is running under WSL2, Kubernetes 1.37.0,
   containerd 2.3.4, one node with 4 CPUs and about 7.76 GiB allocatable RAM.
   The two protected Lab 1 Docker containers were present before and after
