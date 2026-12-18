@@ -1,0 +1,17 @@
+{
+  "annotations": {"list": []},
+  "editable": true,
+  "panels": [
+    {"type":"timeseries","title":"Requests per second","gridPos":{"h":8,"w":12,"x":0,"y":0},"targets":[{"expr":"sum by (path) (rate(http_requests_total{namespace=\"ai381\"}[5m]))","legendFormat":"{{path}}"}]},
+    {"type":"timeseries","title":"p95 /predict latency (ms)","gridPos":{"h":8,"w":12,"x":12,"y":0},"fieldConfig":{"defaults":{"unit":"ms"}},"targets":[{"expr":"1000 * histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{namespace=\"ai381\",path=\"/predict\"}[5m])))","legendFormat":"p95"}]},
+    {"type":"timeseries","title":"Error rate (%)","gridPos":{"h":8,"w":12,"x":0,"y":8},"fieldConfig":{"defaults":{"unit":"percent"}},"targets":[{"expr":"100 * sum(rate(http_requests_total{namespace=\"ai381\",path=\"/predict\",status=~\"5..\"}[5m])) / clamp_min(sum(rate(http_requests_total{namespace=\"ai381\",path=\"/predict\"}[5m])), 1e-9)","legendFormat":"5xx"}]},
+    {"type":"histogram","title":"Prediction probability distribution","gridPos":{"h":8,"w":12,"x":12,"y":8},"targets":[{"expr":"sum by (le) (rate(churn_prediction_probability_bucket{namespace=\"ai381\"}[5m]))","legendFormat":"≤ {{le}}"}]}
+  ],
+  "schemaVersion": 39,
+  "tags": ["ai381","churn"],
+  "templating": {"list": []},
+  "time": {"from":"now-1h","to":"now"},
+  "title": "AI381 Churn API",
+  "uid": "ai381-churn-api",
+  "version": 1
+}

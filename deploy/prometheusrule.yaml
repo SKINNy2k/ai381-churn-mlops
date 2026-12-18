@@ -1,0 +1,45 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: churn-api-slo
+  namespace: ai381
+  labels:
+    release: monitoring
+spec:
+  groups:
+    - name: churn-api.slo
+      interval: 30s
+      rules:
+        - alert: ChurnApiAvailabilitySLOBreach
+          expr: |
+            sum(rate(http_requests_total{namespace="ai381",path="/predict"}[5m])) > 0
+            and
+            (sum(rate(http_requests_total{namespace="ai381",path="/predict",status=~"2.."}[5m])) /
+             sum(rate(http_requests_total{namespace="ai381",path="/predict"}[5m]))) < 0.99
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: Churn API successful /predict request SLO is below 99%
+            description: Successful request ratio over 5 minutes is below 99%.
+        - alert: ChurnApiP95LatencySLOBreach
+          expr: |
+            histogram_quantile(0.95,
+              sum by (le) (rate(http_request_duration_seconds_bucket{namespace="ai381",path="/predict"}[5m]))
+            ) > 0.3
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: Churn API p95 /predict latency exceeds 300ms
+            description: p95 request latency over 5 minutes is above 0.3 seconds.
+        - alert: ChurnApiHighErrorRate
+          expr: |
+            sum(rate(http_requests_total{namespace="ai381",path="/predict",status=~"5.."}[5m])) /
+            clamp_min(sum(rate(http_requests_total{namespace="ai381",path="/predict"}[5m])), 1e-9) > 0.05
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: Churn API 5xx rate exceeds 5%
+            description: More than 5% of /predict calls are returning server errors.
