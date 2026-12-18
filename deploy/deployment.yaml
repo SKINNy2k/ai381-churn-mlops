@@ -30,7 +30,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: api
-          image: ghcr.io/OWNER/REPOSITORY:TAG
+          image: ghcr.io/skinny2k/ai381-churn-mlops:6149368
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
