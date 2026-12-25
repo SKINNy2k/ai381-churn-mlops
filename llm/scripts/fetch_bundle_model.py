@@ -10,10 +10,25 @@ from llm import bundle_entrypoint as bundle
 
 REGISTRY = "https://registry.ollama.ai/v2/library/qwen3"
 MAX_MANIFEST_BYTES = 1024 * 1024
+REGISTRY_MANIFEST_SHA256 = "8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7"
+MANIFEST_MEDIA_TYPE = "application/vnd.docker.distribution.manifest.v2+json"
+
+
+def bundled_manifest(raw: bytes) -> bytes:
+    """Recreate the local Ollama manifest that references the registry manifest."""
+    digest = hashlib.sha256(raw).hexdigest()
+    if len(raw) > MAX_MANIFEST_BYTES or digest != REGISTRY_MANIFEST_SHA256:
+        raise ValueError("Registry manifest does not match the pinned bundle")
+    manifest = json.loads(raw)
+    manifest["layers"].append({"mediaType": MANIFEST_MEDIA_TYPE, "digest": f"sha256:{digest}", "size": len(raw)})
+    encoded = json.dumps(manifest, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    if hashlib.sha256(encoded).hexdigest() != bundle.MANIFEST_SHA256:
+        raise ValueError("Reconstructed manifest does not match the pinned bundle")
+    return encoded
 
 
 def fetch_store(destination: Path) -> None:
-    """Populate a new store, rejecting any change to the registry's tagged manifest."""
+    """Populate a new store using the pinned registry and local manifest hashes."""
     destination.mkdir(parents=True, exist_ok=True)
     if any(destination.iterdir()):
         raise ValueError("Destination model store must be empty")
@@ -21,11 +36,12 @@ def fetch_store(destination: Path) -> None:
     manifest_url = f"{REGISTRY}/manifests/1.7b"
     with urllib.request.urlopen(manifest_url, timeout=120) as response:
         raw = response.read(MAX_MANIFEST_BYTES + 1)
-    if len(raw) > MAX_MANIFEST_BYTES or hashlib.sha256(raw).hexdigest() != bundle.MANIFEST_SHA256:
-        raise ValueError("Registry manifest does not match the pinned bundle")
+    local_manifest = bundled_manifest(raw)
     manifest = json.loads(raw)
     blobs = destination / "blobs"
     blobs.mkdir()
+    with (blobs / f"sha256-{REGISTRY_MANIFEST_SHA256}").open("xb") as output:
+        output.write(raw)
     for item in [manifest["config"], *manifest["layers"]]:
         match = bundle.DIGEST.fullmatch(item.get("digest", ""))
         if not match:
@@ -46,7 +62,7 @@ def fetch_store(destination: Path) -> None:
     manifest_path = destination / bundle.MANIFEST
     manifest_path.parent.mkdir(parents=True)
     with manifest_path.open("xb") as output:
-        output.write(raw)
+        output.write(local_manifest)
     bundle.verify_model(destination)
 
 
