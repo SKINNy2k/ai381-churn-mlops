@@ -1,130 +1,134 @@
 # AI381 Lab 5 validation status
 
-Last updated: 2026-12-18. This file records observed CI and live Minikube results.
-It does not claim that the application is deployed successfully while GHCR pulls
-are unauthorized.
+Last updated: 2026-12-18 UTC, during the current live validation session. The
+results below are from the existing WSL2 Ubuntu-24.04 Minikube cluster; no
+cluster reset, Docker cleanup, Lab 1 container, or Lab 1 volume operation was
+performed.
 
-## Current status
+## Repository state
 
-- The Argo CD Application `ai381-lab5` is installed and reports `Synced`, but
-  its health is `Degraded`. It has reconciled the Lab 5 resources from `main`.
-- The Deployment requests two replicas. Both pods are currently in
-  `ImagePullBackOff`; neither replica is Ready. Kubelet reports an anonymous
-  GHCR token request returning HTTP 401 for
-  `ghcr.io/skinny2k/ai381-churn-mlops:6149368`.
-- An authenticated, read-only GHCR check using the local Git Credential Manager
-  credential returned HTTP 403. The Docker credential helper had no GHCR
-  credential. No image pull Secret was created with an unusable credential.
-  The package metadata endpoint also returned HTTP 403, so exact package
-  visibility could not be read through the available GitHub connection; the
-  registry does require authentication for this image.
-- The GitOps image-update workflow checked out `main`, selected the image tag,
-  prepared the branch, and modified the deployment, but its push failed with
-  `Invalid username or token`. The existing `GITOPS_TOKEN` value was not read,
-  printed, or changed. PR #5 was pushed using the authenticated local Git
-  session and merged after CI succeeded.
-- Argo CD, Envoy Gateway, Prometheus, Alertmanager, and Grafana are installed
-  in the existing Minikube cluster. Lab 1 containers remain healthy and
-  untouched.
+- Work was performed from branch `docs/live-validation-status`, initially at
+  commit `b90ecb0` tracking `origin/docs/live-validation-status` with a clean
+  worktree.
+- Main remains at `fda7cfb8ae8af635cc4b4f6d679f50a020687ec2`; no PR was merged
+  and no GitHub branch protection or credential settings were changed.
+- The Argo CD Application tracks `main` at that revision. Its sync status is
+  `Synced`; its health is `Progressing` because the Gateway has no assigned
+  address, not because the API Deployment is unavailable.
 
-## GitHub and image evidence
+## GHCR package and image inspection
 
-- PR #3 merged to `main` at `8454332aa102fe81c20f5a6fd2584b1bb3ef939e`.
-  CI run 15 and train-gate run 7 both completed successfully.
-- PR #4 merged at `61493685b026f3c4ffbc31f2860d97f6b0acbb1d`. CI run 17 passed
-  tests, Ruff, training quality gate, Docker build, container smoke test, and
-  Trivy. Pytest reported `11 passed in 1.46s`; Ruff reported `All checks
-  passed!`.
-- CI run 17 published
-  `ghcr.io/skinny2k/ai381-churn-mlops:6149368` with digest
-  `sha256:bd18b34d9143e2f602bbbc67c6f4df83dcd68cfb52b5aedec00009b1a5a4fc63`.
-- The GitOps image-update run after PR #4 failed at `git push` because GitHub
-  rejected the configured token. The image-update branch was pushed locally,
-  and PR #5 merged at `fda7cfb8ae8af635cc4b4f6d679f50a020687ec2`. PR CI run 18
-  succeeded. The Argo Application now tracks that main revision.
+- Before changing visibility, the Dockerfile, `.dockerignore`, tracked
+  `src/`, `data/`, and `artifacts/` inputs were inspected. `.dockerignore`
+  excludes `.env` files, `secrets/`, both professor churn CSV files, and
+  unrelated project material. The tracked artifacts directory contained only
+  an empty `.gitkeep`; the runtime image contains the trained model and
+  application source, not the professor datasets. A high-confidence credential
+  pattern scan of the image inputs found no matches.
+- As authorized by the user after that inspection, the GHCR package
+  `ghcr.io/skinny2k/ai381-churn-mlops` was changed from private to public. The
+  GitHub package settings page confirmed the new public visibility; an
+  anonymous GHCR token request returned HTTP 200. No image pull Secret was
+  needed, and no credential was exposed.
+- Both API replicas pulled
+  `ghcr.io/skinny2k/ai381-churn-mlops:6149368` and became Ready.
 
-## Live Kubernetes results
+## Application and Gateway
 
-- Argo CD Application `ai381-lab5`: `Synced`, `Degraded`, revision
-  `fda7cfb8ae8af635cc4b4f6d679f50a020687ec2` at the time of inspection.
-- Live Deployment configuration was checked: desired replicas 2; non-root UID
-  and GID 10001; read-only root filesystem; privilege escalation disabled;
-  all Linux capabilities dropped; resource requests and limits set; startup,
-  readiness, and liveness probes present. The container uses `/tmp` backed by
-  an `emptyDir`. Both pods fail before container start because the image pull
-  is unauthorized.
-- HPA is present with minimum 2, maximum 6, and CPU target 60%. Its CPU target
-  is currently `unknown` because the app containers are not running and no
-  pod CPU metrics are available. No scale-out result has been observed.
-- `GatewayClass/ai381-gateway` is Accepted. `HTTPRoute/churn-api` is Accepted
-  and its references are resolved. The Gateway is not Programmed because its
-  Envoy `LoadBalancer` Service has no external IP (`<pending>`). A request
-  through a local port-forward reached Envoy and returned HTTP 503 because the
-  backend pods have no working containers; a direct WSL request to the Minikube
-  node IP timed out.
-- `ServiceMonitor/churn-api` and `PrometheusRule/churn-api-slo` exist. Both
-  discovered churn API scrape targets are down with connection refused because
-  the application containers never started.
+- `kubectl rollout status deployment/churn-api -n ai381` reported a successful
+  rollout. At the latest captured state, the Deployment had 3/3 Ready replicas
+  during HPA scale-down, all on image tag `6149368`; the HPA later observed
+  state is described below. Service endpoints were populated.
+- Through a temporary local port-forward to the Envoy proxy, `GET /health`
+  returned HTTP 200 with model version `6149368`; a valid `POST /predict`
+  returned HTTP 200 and a churn probability. `/metrics` returned the expected
+  Prometheus metric families.
+- `GatewayClass/ai381-gateway` is Accepted. `HTTPRoute/churn-api` had previously
+  been observed Accepted with resolved references. The Gateway itself remains
+  `Programmed=False` (`AddressNotAssigned`), and the Envoy LoadBalancer Service
+  has `EXTERNAL-IP <pending>`. Thus Gateway routing was verified through a
+  local port-forward; externally reachable Gateway access is not verified.
 
-## Monitoring results
+## Prometheus and Grafana
 
-- kube-prometheus-stack chart 96.7.0 was upgraded to release revision 2 with
-  Grafana enabled. Prometheus and Alertmanager pods are Ready; Grafana is Ready
-  with 3/3 containers.
-- Grafana credentials were generated in Python memory using a cryptographic
-  random generator and piped directly to Kubernetes as Secret
-  `monitoring/grafana-admin-credentials`. The password was not printed, saved
-  locally, or committed. Secret key names and lengths were checked without
-  reading values.
-- Authenticated Grafana API checks returned HTTP 200 for health and dashboard
-  retrieval. Dashboard `AI381 Churn API` loaded all four panels: requests per
+- Prometheus, Alertmanager, and Grafana pods were Running/Ready in the current
+  cluster session. The dashboard had previously loaded successfully through
+  the authenticated Grafana API with all four required panels: requests per
   second, p95 latency, error rate, and prediction probability distribution.
-- All four dashboard queries and all three Prometheus alert expressions were
-  submitted through the live Prometheus query API; all seven returned
-  `status=success`.
-- Prometheus reports the three churn rules healthy (`health=ok`, state
-  `inactive`). Application SLO results are not meaningful until the API is
-  running and receiving traffic. Current platform alerts include pending
-  `KubePodNotReady`, `KubeDeploymentReplicasMismatch`, `KubeContainerWaiting`,
-  and `TargetDown` alerts while the image pulls are blocked.
+- A live Prometheus target/API query found three current `churn-api` targets,
+  each with `up=1`. Prometheus returned successful `/predict` request counters
+  and a nonzero 5-minute request rate after the load run. At the captured
+  query, the currently retained counter total was 45,890 and the 5-minute rate
+  was about 102.4 requests/second; terminated pod series are not included in
+  that current total.
+- The HPA CPU metrics API was available after Minikube resumed. Earlier
+  Prometheus dashboard and rule expression queries were validated in a prior
+  session; no alert firing/recovery exercise was performed here.
 
-## Resource and preservation checks
+## k6 load test and HPA
 
-- At the last read-only `docker stats` check, Minikube used 3.686 GiB of its
-  6 GiB container memory limit. `lab1-starter-api-1` was healthy at about
-  137 MiB; `lab1-starter-mlflow-1` was healthy at about 1.97 GiB. No Lab 1
-  containers or volumes were removed or changed.
-- No Docker Desktop, Minikube, or Kubernetes service was started during this
-  work. The checks and installs used the already-running WSL2 Minikube cluster.
+- Ran `loadtest/k6.js` to completion against the Envoy proxy using the required
+  stages (20 VUs, 60 VUs, then ramp to zero). k6 was installed user-locally in
+  WSL from the official v2.4.0 release after its published SHA-256 checksum
+  verified successfully.
+- Actual k6 summary: 59,975 HTTP requests; 59,975 iterations; 119,950 checks,
+  all passed; HTTP failure rate 0.00%; request p95 187.1 ms; average request
+  duration 86.93 ms; maximum 3.35 s. Both k6 thresholds passed: failure rate
+  below 1% and prediction p95 below 300 ms. Full output is in WSL
+  `/tmp/lab5-k6-full.txt`.
+- Before load, HPA was at 2 replicas and 2% CPU. Under load it reached 6/6
+  replicas (the configured maximum), with CPU observed at 449% against a 60%
+  target. After load, CPU returned to 2%; the HPA scaled from 6 to 3 and then
+  back to its minimum of 2 replicas after the stabilization interval. The
+  final Deployment state was 2/2 Ready and HPA showed `2%/60%`.
+- The Minikube container stayed below its 6 GiB memory limit in captured
+  samples (about 4.4 GiB at peak during load). Lab 1 API and MLflow containers
+  remained healthy throughout.
 
-## Still blocked or not run
+## Bad-image rollout and recovery
 
-- Obtain a valid GHCR pull credential with `read:packages` access and create an
-  `ai381` imagePullSecret, or approve making the package public. Do not put a
-  token in source control or chat. The deployment must reference the Secret
-  through its pod spec or ServiceAccount before the replicas can start.
-- Fix the existing repository Actions secret `GITOPS_TOKEN`; the workflow's
-  Git push is rejected. No token value was requested or exposed.
-- The Gateway needs a reachable external address, for example a reviewed
-  `minikube tunnel` session, before external access can be tested. The route is
-  accepted, but the only HTTP response observed was Envoy's 503 with the
-  unavailable backend.
-- k6 traffic, HPA scale-out, application metrics, SLO evaluation under load,
-  alert firing/recovery, bad-image rollout, and Git-based rollback have not
-  been performed. They depend on successful image pulls and a healthy rollout.
-- No further PR has been merged without explicit user approval.
+- To exercise a failure without changing Git or merging a PR, the live
+  Deployment was temporarily given the nonexistent image tag `bad-image-demo`.
+  The new ReplicaSet created a pod; kubelet reported `ErrImagePull` because the
+  tag does not exist. The existing known-good ReplicaSet remained available.
+- Argo CD self-healing restored the image declared by the tracked Git revision,
+  `ghcr.io/skinny2k/ai381-churn-mlops:6149368`. A follow-up query observed the
+  good image and three Ready replicas; the bad ReplicaSet returned to zero.
+  This demonstrates recovery to Git's last known-good desired state without a
+  direct Git edit or PR merge.
+- A Git history revert commit that first changes `main` to a bad image and then
+  reverts that commit was not performed. It would require changes to protected
+  `main` via PRs; no PR may be merged without the user's approval. Do not claim
+  that a Git revert PR was merged or deployed.
 
-## Useful live checks
+## Preservation and remaining checks
 
-Run from WSL Ubuntu 24.04 with the existing Minikube context:
+- The Lab 1 containers `lab1-starter-api-1` and `lab1-starter-mlflow-1` were
+  healthy in the latest Docker snapshot. No Lab 1 container or volume was
+  removed or modified.
+- Remaining before recording: optionally recheck all four Grafana panels live
+  and decide whether to request approval for a separate two-PR bad-image and
+  Git-revert demonstration on protected `main`. No further PR was merged in
+  this session.
+- Do not describe the Gateway as externally reachable: its LoadBalancer
+  address is still pending. The local Envoy port-forward path did return
+  successful application responses.
+
+## Recheck commands (WSL Ubuntu 24.04)
 
 ```sh
-kubectl get application -n argocd ai381-lab5 -o wide
-kubectl get deploy,pods,svc,hpa,gateway,httproute,servicemonitor,prometheusrule -n ai381
-kubectl get events -n ai381 --sort-by=.lastTimestamp
-kubectl get pods -n monitoring
+minikube status
+kubectl -n argocd get application ai381-lab5 -o wide
+kubectl -n ai381 get deploy,pods,svc,hpa -o wide
+kubectl top pods -n ai381
+kubectl -n monitoring get pods
+kubectl -n ai381 get events --sort-by=.lastTimestamp
 ```
 
-Do not mark app rollout, Gateway access, HPA scale-out, load testing, bad rollout,
-or rollback complete until the corresponding live checks succeed and the
-results are recorded here.
+Prometheus can be queried through a temporary local forward:
+
+```sh
+kubectl -n monitoring port-forward svc/monitoring-kube-prometheus-prometheus 19090:9090
+```
+
+Then open `http://127.0.0.1:19090/targets` or query `up{namespace="ai381",service="churn-api"}`. Stop the port-forward with Ctrl+C.

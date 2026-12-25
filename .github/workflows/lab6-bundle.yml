@@ -1,0 +1,36 @@
+name: Lab 6 CP2 bundle image
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    # Publish only code reviewed and merged into main.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      - name: Provision checksum-verified model store
+        run: python -m llm.scripts.fetch_bundle_model "$RUNNER_TEMP/lab6-bundle-models"
+      - name: Publish bundle to GHCR
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}-llm-bundle:sha-${GITHUB_SHA}"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx build --platform linux/amd64 \
+            --build-context "model_store=$RUNNER_TEMP/lab6-bundle-models" \
+            --file llm/Dockerfile.bundle \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --tag "$IMAGE" --push llm
+          echo "Published $IMAGE" >> "$GITHUB_STEP_SUMMARY"

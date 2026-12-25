@@ -1,0 +1,14 @@
+*
+!Dockerfile.bundle
+!requirements.txt
+!__init__.py
+!app.py
+!guardrails.py
+!metrics.py
+!ollama_client.py
+!rag.py
+!tools.py
+!tracing.py
+!bundle_entrypoint.py
+!knowledge/
+!knowledge/*.md

@@ -1,0 +1,36 @@
+name: Lab 6 evaluation
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  evaluation:
+    name: golden-evaluation-gate
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: llm/requirements-dev.txt
+      - run: python -m pip install -r llm/requirements-dev.txt
+      - name: Test evaluation and agent
+        run: python -m pytest -q llm/tests
+      - name: Run deterministic quality gate
+        env:
+          EVAL_THRESHOLD: "0.85"
+        run: python -m llm.evaluate --mode ci --report "${{ runner.temp }}/lab6-evaluation.md"
+      - name: Publish evaluation summary
+        if: always()
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP "lab6-evaluation.md"
+          if (Test-Path $report) {
+            Get-Content -Raw $report | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          }
