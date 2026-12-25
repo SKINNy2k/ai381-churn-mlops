@@ -1,142 +1,134 @@
-# Offline validation status
+# AI381 Lab 5 validation status
 
-Audit date: 2026-12-17. This records only commands actually run in this
-workspace. No Docker Desktop, Minikube, Kubernetes cluster, or other cluster
-was started.
+Last updated: 2026-12-18 UTC, during the current live validation session. The
+results below are from the existing WSL2 Ubuntu-24.04 Minikube cluster; no
+cluster reset, Docker cleanup, Lab 1 container, or Lab 1 volume operation was
+performed.
 
-## Follow-up repository review (2026-12-18)
+## Repository state
 
-- The Grafana dashboard JSON parsed successfully with Node.js and contains the
-  four required panel titles.
-- WSL Python's standard library parsed all 14 project Python files. The
-  already-installed PyYAML parser accepted all 16 tracked YAML/YML files.
-- WSL `kubectl kustomize deploy` rendered 9 resources, and a server-side dry
-  run accepted the Argo CD Application.
-- The GitOps workflow was changed to run only after a successful CI push to
-  main, derive the image tag from that CI run's commit SHA, and create/update
-  a PR without auto-merging. Documentation now describes manual review/merge.
-- `.env`, `.env.*`, and `secrets/` are excluded from Git and Docker build
-  contexts.
-- Unescalated host calls cannot run the existing Python aliases, actionlint,
-  Docker, or WSL. A scoped elevated shell was used only for the Minikube and
-  Docker read/install operations recorded below. Windows `kubectl kustomize
-  deploy` stopped with an evalsymlink access-denied error. The remote PR
-  workflow supplied fresh pytest, Ruff, and Docker build evidence.
+- Work was performed from branch `docs/live-validation-status`, initially at
+  commit `b90ecb0` tracking `origin/docs/live-validation-status` with a clean
+  worktree.
+- Main remains at `fda7cfb8ae8af635cc4b4f6d679f50a020687ec2`; no PR was merged
+  and no GitHub branch protection or credential settings were changed.
+- The Argo CD Application tracks `main` at that revision. Its sync status is
+  `Synced`; its health is `Progressing` because the Gateway has no assigned
+  address, not because the API Deployment is unavailable.
 
-## Live Minikube and pull-request results (2026-12-18)
+## GHCR package and image inspection
 
-- PR [#3](https://github.com/SKINNy2k/ai381-churn-mlops/pull/3) is open against
-  `main` and has not been merged. CI runs 10–12 succeeded: Ruff, training
-  quality gate, Docker build, container smoke test, and Trivy passed. Run 12
-  reported `11 passed in 1.25s`. GHCR publication was skipped for the PR. The
-  train-gate workflow's train/promotion job passed; its main-only build and
-  Azure deploy jobs were skipped.
-- Read-only checks confirmed Minikube is running under WSL2, Kubernetes 1.37.0,
-  containerd 2.3.4, one node with 4 CPUs and about 7.76 GiB allocatable RAM.
-  The two protected Lab 1 Docker containers were present before and after
-  installation and were not modified.
-- Argo CD 3.6.7 was installed in `argocd`; all seven Argo pods reached Ready.
-- Envoy Gateway Helm release `eg` 1.10.1 is deployed in
-  `envoy-gateway-system`; the Gateway API CRDs are installed.
-- kube-prometheus-stack 96.7.0 is deployed in `monitoring`. Prometheus,
-  Alertmanager, the Operator, kube-state-metrics, and node-exporter are Ready.
-  The dashboard ConfigMap is applied. Grafana was disabled at install because
-  `grafana-admin-credentials` is absent; its admin credential must be supplied
-  through the documented secret files/approved secret manager.
-- The three Prometheus SLO/alert expressions were submitted to the live
-  Prometheus query API and parsed successfully. They return no application
-  series yet because the churn API is not deployed and has received no traffic.
-- At the last resource check, Minikube used about 2.7 GiB of its 6 GiB Docker
-  memory limit. No Argo Application, app namespace, app Deployment, Gateway,
-  HPA, image publication, or live SLO/load test has been applied/run yet.
-  Applying the app from `main` requires merging PR #3, and the image update
-  then requires a separate reviewed image PR. Neither PR is auto-merged.
+- Before changing visibility, the Dockerfile, `.dockerignore`, tracked
+  `src/`, `data/`, and `artifacts/` inputs were inspected. `.dockerignore`
+  excludes `.env` files, `secrets/`, both professor churn CSV files, and
+  unrelated project material. The tracked artifacts directory contained only
+  an empty `.gitkeep`; the runtime image contains the trained model and
+  application source, not the professor datasets. A high-confidence credential
+  pattern scan of the image inputs found no matches.
+- As authorized by the user after that inspection, the GHCR package
+  `ghcr.io/skinny2k/ai381-churn-mlops` was changed from private to public. The
+  GitHub package settings page confirmed the new public visibility; an
+  anonymous GHCR token request returned HTTP 200. No image pull Secret was
+  needed, and no credential was exposed.
+- Both API replicas pulled
+  `ghcr.io/skinny2k/ai381-churn-mlops:6149368` and became Ready.
 
-## Environment and install attempt
+## Application and Gateway
 
-The bundled Python is 3.12 and its virtual environment at .venv contains only
-pip. It does not have pytest, Ruff, PyYAML, pandas, NumPy, scikit-learn,
-FastAPI, Evidently, or the project's other runtime packages.
+- `kubectl rollout status deployment/churn-api -n ai381` reported a successful
+  rollout. At the latest captured state, the Deployment had 3/3 Ready replicas
+  during HPA scale-down, all on image tag `6149368`; the HPA later observed
+  state is described below. Service endpoints were populated.
+- Through a temporary local port-forward to the Envoy proxy, `GET /health`
+  returned HTTP 200 with model version `6149368`; a valid `POST /predict`
+  returned HTTP 200 and a churn probability. `/metrics` returned the expected
+  Prometheus metric families.
+- `GatewayClass/ai381-gateway` is Accepted. `HTTPRoute/churn-api` had previously
+  been observed Accepted with resolved references. The Gateway itself remains
+  `Programmed=False` (`AddressNotAssigned`), and the Envoy LoadBalancer Service
+  has `EXTERNAL-IP <pending>`. Thus Gateway routing was verified through a
+  local port-forward; externally reachable Gateway access is not verified.
 
-A pip dependency install was attempted. Dependency resolution consumed
-substantial CPU time and did not install packages; it was stopped to respect
-the machine's resource limit. No further dependency resolution was attempted.
-The venv can be reused when there is time and a normal package-install window.
+## Prometheus and Grafana
 
-## Checks that passed
+- Prometheus, Alertmanager, and Grafana pods were Running/Ready in the current
+  cluster session. The dashboard had previously loaded successfully through
+  the authenticated Grafana API with all four required panels: requests per
+  second, p95 latency, error rate, and prediction probability distribution.
+- A live Prometheus target/API query found three current `churn-api` targets,
+  each with `up=1`. Prometheus returned successful `/predict` request counters
+  and a nonzero 5-minute request rate after the load run. At the captured
+  query, the currently retained counter total was 45,890 and the 5-minute rate
+  was about 102.4 requests/second; terminated pod series are not included in
+  that current total.
+- The HPA CPU metrics API was available after Minikube resumed. Earlier
+  Prometheus dashboard and rule expression queries were validated in a prior
+  session; no alert firing/recovery exercise was performed here.
 
-- Python syntax compilation:
-  python -m compileall -q src scripts tests
-- Standalone Grafana dashboard JSON parsing; exactly four required panels were
-  found.
-- Embedded JSON extracted from monitoring/dashboard-configmap.yaml parsed and
-  contained the same four panels.
-- README-linked artifact paths checked and found.
-- Python standard-library CSV header inspection confirmed v1 uses
-  monthly_charges and v2 uses monthly_fee.
-- Static checks confirmed k6 stage targets 20, 60, and 0.
-- Static GitOps checks confirmed GITOPS_TOKEN, workflow_run gating,
-  workflow_dispatch, and PR auto-merge configuration.
-- The GitOps image substitution logic was exercised in memory for the first
-  placeholder replacement and a subsequent SHA-tag update.
-- Static checks confirmed Argo CD ignores Deployment replicas, the Dockerfile
-  includes its non-root runtime and health check directives, and the expected
-  artifacts are present.
-- The API middleware was corrected to record unhandled 500s and their latency;
-  a regression test was added but could not be executed without dependencies.
-- .gitignore now allows reports/drift_report.html to be included in the
-  submission while ignoring other report output.
+## k6 load test and HPA
 
-These checks do not substitute for pytest, Ruff, YAML parsing, actionlint,
-PromQL parsing, or a live cluster.
+- Ran `loadtest/k6.js` to completion against the Envoy proxy using the required
+  stages (20 VUs, 60 VUs, then ramp to zero). k6 was installed user-locally in
+  WSL from the official v2.4.0 release after its published SHA-256 checksum
+  verified successfully.
+- Actual k6 summary: 59,975 HTTP requests; 59,975 iterations; 119,950 checks,
+  all passed; HTTP failure rate 0.00%; request p95 187.1 ms; average request
+  duration 86.93 ms; maximum 3.35 s. Both k6 thresholds passed: failure rate
+  below 1% and prediction p95 below 300 ms. Full output is in WSL
+  `/tmp/lab5-k6-full.txt`.
+- Before load, HPA was at 2 replicas and 2% CPU. Under load it reached 6/6
+  replicas (the configured maximum), with CPU observed at 449% against a 60%
+  target. After load, CPU returned to 2%; the HPA scaled from 6 to 3 and then
+  back to its minimum of 2 replicas after the stabilization interval. The
+  final Deployment state was 2/2 Ready and HPA showed `2%/60%`.
+- The Minikube container stayed below its 6 GiB memory limit in captured
+  samples (about 4.4 GiB at peak during load). Lab 1 API and MLflow containers
+  remained healthy throughout.
 
-## Checks not completed
+## Bad-image rollout and recovery
 
-- pytest: unavailable because pytest and application/test dependencies are not
-  installed.
-- Ruff: unavailable because Ruff is not installed.
-- YAML parsing: no YAML parser/linter is installed.
-- Kustomize: kubectl exists, but kubectl kustomize deploy failed before reading
-  manifests with a Windows evalsymlink access-denied error. A copied deploy
-  folder failed the same way. No cluster was contacted.
-- GitHub Actions syntax: actionlint and a YAML/workflow parser are absent.
-- PromQL: a static check found three rules, required thresholds, and balanced
-  delimiters. promtool is absent, so PromQL grammar was not parsed.
-- YAML scope: the repository contains 15 .yaml/.yml files. None received a
-  formal YAML parser check in this environment.
-- Evidently report: Evidently and its dependencies are absent, so
-  reports/drift_report.html was not generated.
-- Dockerfile: reviewed statically; hadolint is unavailable.
-- Live behavior: rollout, Gateway, HPA, metrics, Argo reconciliation, alerts,
-  and load tests require the lab cluster.
+- To exercise a failure without changing Git or merging a PR, the live
+  Deployment was temporarily given the nonexistent image tag `bad-image-demo`.
+  The new ReplicaSet created a pod; kubelet reported `ErrImagePull` because the
+  tag does not exist. The existing known-good ReplicaSet remained available.
+- Argo CD self-healing restored the image declared by the tracked Git revision,
+  `ghcr.io/skinny2k/ai381-churn-mlops:6149368`. A follow-up query observed the
+  good image and three Ready replicas; the bad ReplicaSet returned to zero.
+  This demonstrates recovery to Git's last known-good desired state without a
+  direct Git edit or PR merge.
+- A Git history revert commit that first changes `main` to a bad image and then
+  reverts that commit was not performed. It would require changes to protected
+  `main` via PRs; no PR may be merged without the user's approval. Do not claim
+  that a Git revert PR was merged or deployed.
 
-## Commands for a later validation session
+## Preservation and remaining checks
 
-Run these from the project root in PowerShell after package installation is
-available:
+- The Lab 1 containers `lab1-starter-api-1` and `lab1-starter-mlflow-1` were
+  healthy in the latest Docker snapshot. No Lab 1 container or volume was
+  removed or modified.
+- Remaining before recording: optionally recheck all four Grafana panels live
+  and decide whether to request approval for a separate two-PR bad-image and
+  Git-revert demonstration on protected `main`. No further PR was merged in
+  this session.
+- Do not describe the Gateway as externally reachable: its LoadBalancer
+  address is still pending. The local Envoy port-forward path did return
+  successful application responses.
 
-    .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt -r requirements-mlops.txt
-    .\.venv\Scripts\python.exe -m pytest -q
-    .\.venv\Scripts\ruff.exe check .
-    .\.venv\Scripts\python.exe -m compileall -q src scripts tests
-    .\.venv\Scripts\python.exe scripts\drift_report.py
-    node -e "JSON.parse(require('fs').readFileSync('monitoring/dashboards/churn-api.json','utf8'))"
-    kubectl kustomize deploy
-    actionlint .github/workflows/ci.yml .github/workflows/gitops-image-update.yml .github/workflows/train-gate.yml
+## Recheck commands (WSL Ubuntu 24.04)
 
-For all YAML files, install yamllint and run:
+```sh
+minikube status
+kubectl -n argocd get application ai381-lab5 -o wide
+kubectl -n ai381 get deploy,pods,svc,hpa -o wide
+kubectl top pods -n ai381
+kubectl -n monitoring get pods
+kubectl -n ai381 get events --sort-by=.lastTimestamp
+```
 
-    yamllint -d relaxed deploy monitoring .github/workflows docker-compose.yml
+Prometheus can be queried through a temporary local forward:
 
-For PrometheusRule expressions, with mikefarah yq and Prometheus promtool:
+```sh
+kubectl -n monitoring port-forward svc/monitoring-kube-prometheus-prometheus 19090:9090
+```
 
-    yq -o=yaml '.spec' deploy/prometheusrule.yaml > work/prometheus-rules.yaml
-    promtool check rules work/prometheus-rules.yaml
-
-For a static Dockerfile check, install hadolint and run:
-
-    hadolint Dockerfile
-
-The package command is the project's declared setup command; its dependency
-resolver was not able to complete in the available session. Do not report any
-blocked command as passed.
+Then open `http://127.0.0.1:19090/targets` or query `up{namespace="ai381",service="churn-api"}`. Stop the port-forward with Ctrl+C.

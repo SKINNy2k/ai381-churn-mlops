@@ -18,6 +18,7 @@ artifacts/*
 !artifacts/.gitkeep
 reports/*
 !reports/drift_report.html
+!reports/llm_eval_live.md
 mlflow.db
 mlruns/
 mlartifacts/

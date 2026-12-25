@@ -1,0 +1,15 @@
+# Overlay for monitoring/values.yaml in kube-prometheus-stack.
+# Requires an llm-agent Service on port 8080 in the ai381 namespace.
+# Adjust the target to match the deployed service before installing.
+prometheus:
+  prometheusSpec:
+    additionalScrapeConfigs:
+      - job_name: llm-agent
+        metrics_path: /metrics
+        scrape_interval: 15s
+        scrape_timeout: 5s
+        static_configs:
+          - targets: ["llm-agent.ai381.svc.cluster.local:8080"]
+            labels:
+              namespace: ai381
+              service: llm-agent
